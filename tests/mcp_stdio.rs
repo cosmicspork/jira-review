@@ -155,7 +155,7 @@ async fn reads_answer_and_writes_wait_for_a_person() {
         .await;
     assert!(!error, "{proposed}");
     assert_eq!(proposed["status"], "pending");
-    assert!(proposed["diff"].as_str().unwrap().contains("  + Shipped."));
+    assert!(proposed["diff"].as_str().unwrap().contains("+ Shipped."));
     let id = proposed["proposal_id"].as_str().unwrap().to_string();
     assert!(fake.writes().is_empty());
 

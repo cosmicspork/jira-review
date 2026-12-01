@@ -784,9 +784,9 @@ impl Out {
             let (code, text) = match tone {
                 Tone::Title => ("1", text.clone()),
                 Tone::Plain => ("", text.clone()),
-                Tone::Removed => ("31", format!("  - {text}")),
-                Tone::Added => ("32", format!("  + {text}")),
-                Tone::Context => ("", format!("    {text}")),
+                Tone::Removed => ("31", format!("- {text}")),
+                Tone::Added => ("32", format!("+ {text}")),
+                Tone::Context => ("", format!("  {text}")),
             };
             if color && !code.is_empty() {
                 s.push_str(&format!("\x1b[{code}m{text}\x1b[0m\n"));
@@ -812,7 +812,7 @@ fn text_diff(out: &mut Out, old: &str, new: &str) {
     let diff = similar::TextDiff::from_lines(old, new);
     for (i, group) in diff.grouped_ops(3).iter().enumerate() {
         if i > 0 {
-            out.line("    ...");
+            out.line("  ...");
         }
         for op in group {
             for change in diff.iter_changes(op) {
@@ -994,6 +994,144 @@ fn render_changes(out: &mut Out, p: &Proposal, opts: Render) {
     }
 }
 
+/// One field a change sets, as `tracon/preview`'s `changes` lists it.
+fn field_change(
+    field: &str,
+    kind: &str,
+    argument: Option<&str>,
+    before: &Value,
+    after: &Value,
+) -> Value {
+    let mut c = json!({ "field": field, "kind": kind });
+    if kind == "prose" {
+        c["format"] = json!("jira_wiki");
+    }
+    if let Some(a) = argument {
+        c["argument"] = json!(a);
+    }
+    // An empty value reads as no value, so a field that had none is `null`.
+    let value = |v: &Value| match v {
+        Value::String(s) if s.is_empty() => Value::Null,
+        Value::Array(a) if a.is_empty() => Value::Null,
+        Value::Null | Value::String(_) | Value::Array(_) => v.clone(),
+        other => json!(scalar(other)),
+    };
+    c["before"] = value(before);
+    c["after"] = value(after);
+    c
+}
+
+/// The kind of a field of an issue: `prose` for wiki markup, `set` for a
+/// list, `text` for a one-line value.
+fn field_kind(field: &str) -> &'static str {
+    match field {
+        "description" | "environment" => "prose",
+        "labels" | "components" | "fixVersions" => "set",
+        _ => "text",
+    }
+}
+
+/// Each field a change sets, before and after, in the order the change shows
+/// them: `tracon/preview`'s `changes`, for a node that draws one row per
+/// field. Empty when the change sets no field of an issue (a link), or when
+/// what it would write is not known until it runs (a route whose end is
+/// read only on the way).
+///
+/// `argument` names the call argument an edit of the field writes to, and
+/// is left out where no one argument holds the whole value after (labels
+/// added or removed one by one, a status reached by a transition, an item
+/// of `issues`).
+pub fn field_changes(p: &Proposal) -> Vec<Value> {
+    let (cur, new, args) = (&p.current, &p.proposed, &p.args);
+    let mut out = Vec::new();
+    match p.kind {
+        Kind::Update => {
+            for field in UPDATE_SHOWN {
+                let same_account =
+                    field != "assignee" || cur["assignee_ref"] == new["assignee_ref"];
+                if cur[field] == new[field] && same_account {
+                    continue;
+                }
+                let argument = args.get(field).is_some().then_some(field);
+                out.push(field_change(
+                    field,
+                    field_kind(field),
+                    argument,
+                    &cur[field],
+                    &new[field],
+                ));
+            }
+        }
+        Kind::Transition if is_route(p) => {
+            if new["status"].is_string() {
+                out.push(field_change(
+                    "status",
+                    "text",
+                    None,
+                    &cur["status"],
+                    &new["status"],
+                ));
+            }
+        }
+        Kind::Transition => {
+            out.push(field_change(
+                "status",
+                "text",
+                None,
+                &cur["status"],
+                &new["status"],
+            ));
+        }
+        Kind::Link => {}
+        Kind::Create => {
+            let issues = new["issues"].as_array().cloned().unwrap_or_default();
+            let single = args.get("issues").is_none();
+            for (i, issue) in issues.iter().enumerate() {
+                for field in [
+                    "project",
+                    "type",
+                    "summary",
+                    "description",
+                    "priority",
+                    "assignee",
+                    "duedate",
+                    "labels",
+                    "parent",
+                ] {
+                    let Some(after) = issue.get(field) else {
+                        continue;
+                    };
+                    if after.is_null() {
+                        continue;
+                    }
+                    let (name, argument) = if single {
+                        (field.to_string(), Some(field))
+                    } else {
+                        (format!("issues[{i}].{field}"), None)
+                    };
+                    out.push(field_change(
+                        &name,
+                        field_kind(field),
+                        argument,
+                        &Value::Null,
+                        after,
+                    ));
+                }
+            }
+        }
+        Kind::Comment => {
+            out.push(field_change(
+                "comment",
+                "prose",
+                Some("body"),
+                &Value::Null,
+                &new["body"],
+            ));
+        }
+    }
+    out
+}
+
 /// A route: where the issue is and where it ends up, then each hop in order
 /// with what it takes.
 fn render_route(out: &mut Out, p: &Proposal) {
@@ -1120,9 +1258,9 @@ mod tests {
              id 0193-update-WRK-12, proposed 2026-11-17T10:00:00Z\n\
              against WRK-12 as updated 2026-11-16T09:12:33.000+0000\n\
              \n\
-             summary:\n  - Old title\n  + New title\n\
-             priority:\n  - Low\n  + High\n\
-             labels:\n  - old\n  + etl\n\
+             summary:\n- Old title\n+ New title\n\
+             priority:\n- Low\n+ High\n\
+             labels:\n- old\n+ etl\n\
              not on the issue, so not removed: gone\n"
         );
     }
@@ -1136,8 +1274,8 @@ mod tests {
                 markdown: false,
             },
         );
-        assert!(s.contains("\x1b[31m  - Old title\x1b[0m"), "{s}");
-        assert!(s.contains("\x1b[32m  + New title\x1b[0m"), "{s}");
+        assert!(s.contains("\x1b[31m- Old title\x1b[0m"), "{s}");
+        assert!(s.contains("\x1b[32m+ New title\x1b[0m"), "{s}");
     }
 
     #[test]
@@ -1145,10 +1283,7 @@ mod tests {
         let mut p = update();
         p.proposed["description"] = json!("one\nthree");
         let s = render(&p, Render::default());
-        assert!(
-            s.contains("description:\n    one\n  - two\n  + three\n"),
-            "{s}"
-        );
+        assert!(s.contains("description:\n  one\n- two\n+ three\n"), "{s}");
     }
 
     #[test]
@@ -1163,7 +1298,7 @@ mod tests {
         };
         let s = render(&p, Render::default());
         assert!(
-            s.ends_with("no comments yet\nnew comment:\n  + h2. Done\n  + *bold*\n"),
+            s.ends_with("no comments yet\nnew comment:\n+ h2. Done\n+ *bold*\n"),
             "{s}"
         );
         let s = render(
@@ -1173,8 +1308,142 @@ mod tests {
                 markdown: true,
             },
         );
-        assert!(s.contains("  + ## Done\n"), "{s}");
-        assert!(s.contains("  + **bold**\n"), "{s}");
+        assert!(s.contains("+ ## Done\n"), "{s}");
+        assert!(s.contains("+ **bold**\n"), "{s}");
+    }
+
+    #[test]
+    fn an_update_lists_each_changed_field_with_its_kind() {
+        let mut p = update();
+        p.current["description"] = Value::Null;
+        p.proposed["description"] = json!("h2. Context");
+        p.args["description"] = json!("h2. Context");
+        assert_eq!(
+            field_changes(&p),
+            vec![
+                json!({ "field": "summary", "kind": "text", "argument": "summary",
+                        "before": "Old title", "after": "New title" }),
+                json!({ "field": "description", "kind": "prose", "format": "jira_wiki",
+                        "argument": "description", "before": null, "after": "h2. Context" }),
+                json!({ "field": "priority", "kind": "text", "argument": "priority",
+                        "before": "Low", "after": "High" }),
+                // Added and removed one by one: no argument holds the list.
+                json!({ "field": "labels", "kind": "set",
+                        "before": ["old", "keep"], "after": ["keep", "etl"] }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_label_list_given_whole_names_its_argument_and_an_empty_side_is_null() {
+        let p = Proposal {
+            args: json!({ "key": "WRK-12", "labels": ["etl"], "assignee": null }),
+            current: json!({ "summary": "s", "labels": [], "assignee": "Ada Lovelace",
+                             "assignee_ref": { "accountId": "a" } }),
+            proposed: json!({ "summary": "s", "labels": ["etl"], "assignee": null,
+                              "assignee_ref": null }),
+            ..update()
+        };
+        assert_eq!(
+            field_changes(&p),
+            vec![
+                json!({ "field": "assignee", "kind": "text", "argument": "assignee",
+                        "before": "Ada Lovelace", "after": null }),
+                json!({ "field": "labels", "kind": "set", "argument": "labels",
+                        "before": null, "after": ["etl"] }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_transition_changes_the_status_and_a_comment_adds_prose() {
+        let p = Proposal {
+            kind: Kind::Transition,
+            args: json!({ "key": "WRK-12", "transition": "Done" }),
+            current: json!({ "status": "To Do" }),
+            proposed: json!({ "status": "Done", "transition": { "id": "31", "name": "Resolve" } }),
+            ..update()
+        };
+        assert_eq!(
+            field_changes(&p),
+            vec![json!({ "field": "status", "kind": "text", "before": "To Do", "after": "Done" })]
+        );
+        let p = Proposal {
+            kind: Kind::Comment,
+            args: json!({ "key": "WRK-12", "body": "*done*" }),
+            current: json!({ "last_comment": null }),
+            proposed: json!({ "body": "*done*" }),
+            ..update()
+        };
+        assert_eq!(
+            field_changes(&p),
+            vec![
+                json!({ "field": "comment", "kind": "prose", "format": "jira_wiki",
+                         "argument": "body", "before": null, "after": "*done*" })
+            ]
+        );
+    }
+
+    #[test]
+    fn a_link_and_a_route_of_unknown_end_set_no_field() {
+        let p = Proposal {
+            kind: Kind::Link,
+            args: json!({ "from": "WRK-1", "to": "WRK-2", "type": "Blocks" }),
+            current: json!({ "links": [] }),
+            proposed: json!({ "links": [{ "key": "WRK-2" }] }),
+            ..update()
+        };
+        assert!(field_changes(&p).is_empty());
+        let p = Proposal {
+            kind: Kind::Transition,
+            args: json!({ "key": "WRK-12", "path": ["Start", "Done"] }),
+            current: json!({ "status": "To Do" }),
+            proposed: json!({ "status": null, "hops": [] }),
+            ..update()
+        };
+        assert!(field_changes(&p).is_empty());
+    }
+
+    #[test]
+    fn a_create_lists_each_field_it_sets_against_nothing() {
+        let p = Proposal {
+            kind: Kind::Create,
+            args: json!({ "project": "WRK", "type": "Task", "summary": "New thing",
+                          "labels": ["etl"] }),
+            versions: Versions::new(),
+            current: Value::Null,
+            proposed: json!({ "issues": [{ "project": "WRK", "type": "Task",
+                                           "summary": "New thing", "labels": ["etl"] }] }),
+            ..update()
+        };
+        let changes = field_changes(&p);
+        let fields: Vec<(&str, Option<&str>)> = changes
+            .iter()
+            .map(|c| (c["field"].as_str().unwrap(), c["argument"].as_str()))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                ("project", Some("project")),
+                ("type", Some("type")),
+                ("summary", Some("summary")),
+                ("labels", Some("labels")),
+            ]
+        );
+        assert!(field_changes(&p).iter().all(|c| c["before"].is_null()));
+        let p = Proposal {
+            args: epic_and_children(),
+            proposed: json!({ "issues": [
+                { "project": "WRK", "type": "Epic", "summary": "Port the feed" },
+                { "project": "WRK", "type": "Story", "summary": "Read it", "parent": "#0" },
+            ] }),
+            ..p
+        };
+        let changes = field_changes(&p);
+        assert_eq!(changes[3]["field"], "issues[1].project");
+        assert_eq!(changes[5]["after"], "Read it");
+        assert_eq!(changes[6]["field"], "issues[1].parent");
+        assert!(changes.iter().all(|c| c.get("argument").is_none()));
     }
 
     #[test]

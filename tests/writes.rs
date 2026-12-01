@@ -34,9 +34,9 @@ async fn an_update_is_proposed_shown_and_applied() {
     assert_eq!(p.proposed["not_on_issue"], json!(["gone"]));
     let shown = show(&p);
     for line in [
-        "summary:\n  - Port the feed\n  + Port the feed to S3\n",
-        "priority:\n  - Medium\n  + High\n",
-        "labels:\n  - Stale\n  + s3\n",
+        "summary:\n- Port the feed\n+ Port the feed to S3\n",
+        "priority:\n- Medium\n+ High\n",
+        "labels:\n- Stale\n+ s3\n",
         "not on the issue, so not removed: gone\n",
     ] {
         assert!(shown.contains(line), "{shown}");
@@ -190,7 +190,7 @@ async fn a_transition_is_named_by_status_and_requires_its_fields() {
     )
     .await;
     assert!(
-        show(&p).contains("status:\n  - To Do\n  + Done\nby transition 31 (Resolve)\n"),
+        show(&p).contains("status:\n- To Do\n+ Done\nby transition 31 (Resolve)\n"),
         "{}",
         show(&p)
     );
@@ -220,7 +220,7 @@ async fn a_link_depends_on_both_issues_and_reads_back_its_wording() {
     .await;
     assert_eq!(p.versions.len(), 2);
     assert!(
-        show(&p).contains("links of WRK-1:\n  + blocks WRK-2 (Clean up, To Do)\n"),
+        show(&p).contains("links of WRK-1:\n+ blocks WRK-2 (Clean up, To Do)\n"),
         "{}",
         show(&p)
     );
@@ -276,7 +276,7 @@ async fn a_single_issue_is_created_against_nothing() {
     let shown = show(&p);
     assert!(shown.contains("depends on no existing issue"), "{shown}");
     assert!(
-        shown.contains("  + [0] WRK Task: New thing\n      labels: etl\n      parent: WRK-10\n"),
+        shown.contains("+ [0] WRK Task: New thing\n    labels: etl\n    parent: WRK-10\n"),
         "{shown}"
     );
     let result = change::apply(&p, &fake.client(), None).await.unwrap();
@@ -321,7 +321,7 @@ async fn a_set_is_created_in_order_under_its_new_parent() {
     let fake = Fake::start().await;
     let p = propose(&fake, Kind::Create, epic_and_children()).await;
     assert!(
-        show(&p).contains("  + [1] WRK Story: Read it\n      parent: #0\n"),
+        show(&p).contains("+ [1] WRK Story: Read it\n    parent: #0\n"),
         "{}",
         show(&p)
     );
@@ -380,8 +380,8 @@ async fn a_comment_shows_the_last_one_and_posts_the_body() {
     let shown = show(&p);
     assert!(
         shown.contains(
-            "last comment by Ada at 2026-11-15T08:00:00.000+0000\nnew comment:\n  \
-             + Done with *this*.\n  + Next: {{deploy}}\n"
+            "last comment by Ada at 2026-11-15T08:00:00.000+0000\nnew comment:\n\
+             + Done with *this*.\n+ Next: {{deploy}}\n"
         ),
         "{shown}"
     );
@@ -393,7 +393,7 @@ async fn a_comment_shows_the_last_one_and_posts_the_body() {
         },
     );
     assert!(
-        md.contains("  + Done with **this**.\\\n  + Next: `deploy`\n"),
+        md.contains("+ Done with **this**.\\\n+ Next: `deploy`\n"),
         "{md}"
     );
     let result = change::apply(&p, &fake.client(), None).await.unwrap();
@@ -442,8 +442,8 @@ async fn an_assignee_is_found_by_email_and_sent_as_the_account_with_a_due_date()
     assert_eq!(p.proposed["assignee_ref"], json!({ "accountId": ADA }));
     let shown = show(&p);
     for line in [
-        "assignee:\n  - (none)\n  + Ada Lovelace\n",
-        "duedate:\n  - (none)\n  + 2026-12-01\n",
+        "assignee:\n- (none)\n+ Ada Lovelace\n",
+        "duedate:\n- (none)\n+ 2026-12-01\n",
     ] {
         assert!(shown.contains(line), "{shown}");
     }
@@ -484,7 +484,7 @@ async fn an_assignee_is_found_by_email_and_sent_as_the_account_with_a_due_date()
     .await;
     let shown = show(&p);
     assert!(
-        shown.contains("assignee:\n  - Ada Lovelace\n  + (none)\n"),
+        shown.contains("assignee:\n- Ada Lovelace\n+ (none)\n"),
         "{shown}"
     );
     change::apply(&p, &fake.client(), None).await.unwrap();
@@ -641,13 +641,13 @@ async fn new_issues_are_created_assigned_and_due() {
     let shown = show(&p);
     assert!(
         shown.contains(
-            "  + [0] WRK Epic: Port the feed\n      assignee: Ada Lovelace\n      \
+            "+ [0] WRK Epic: Port the feed\n    assignee: Ada Lovelace\n    \
              duedate: 2026-12-01\n"
         ),
         "{shown}"
     );
     assert!(
-        shown.contains("  + [2] WRK Story: Write it\n      assignee: (none)\n"),
+        shown.contains("+ [2] WRK Story: Write it\n    assignee: (none)\n"),
         "{shown}"
     );
     change::apply(&p, &fake.client(), None).await.unwrap();
