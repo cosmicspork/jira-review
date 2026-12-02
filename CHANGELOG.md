@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/cosmicspork/jira-review/compare/v0.3.0...v0.4.0) (2026-12-02)
+
+
+### Features
+
+* field-level changes in the preview ([#22](https://github.com/cosmicspork/jira-review/issues/22)) ([fc8076a](https://github.com/cosmicspork/jira-review/commit/fc8076a0e0f7f6fb7b2d3993622316a47e5f124c))
+
 ## [0.3.0](https://github.com/cosmicspork/jira-review/compare/v0.2.1...v0.3.0) (2026-11-22)
 
 
