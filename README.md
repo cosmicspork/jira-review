@@ -198,11 +198,15 @@ At start it requires `TRACON_PLUGIN_TOKEN` and `TRACON_NODE_KEY` (and `TRACON_CO
 ```json
 { "previewable": true,
   "summary": "update WRK-12 on https://example.atlassian.net",
-  "body": "```diff\nagainst WRK-12 as updated 2026-11-16T09:12:33.000+0000\n\nsummary:\n  - Port it\n  + Port the feed\n```\n",
-  "token": "{\"WRK-12\":\"2026-11-16T09:12:33.000+0000\"}" }
+  "body": "```diff\nagainst WRK-12 as updated 2026-11-16T09:12:33.000+0000\n\nsummary:\n- Port it\n+ Port the feed\n```\n",
+  "token": "{\"WRK-12\":\"2026-11-16T09:12:33.000+0000\"}",
+  "changes": [
+    { "field": "summary", "kind": "text", "argument": "summary",
+      "before": "Port it", "after": "Port the feed" } ] }
 ```
 
-- `body` is Markdown: the diff `show` prints, without its header, in a code fence longer than any run of backticks inside it;
+- `body` is Markdown: the diff `show` prints, without its header, in a code fence longer than any run of backticks inside it. Its `-` and `+` markers are in the first column, so a diff renderer colours the lines;
+- `changes` lists each field the write sets, one entry per field, in the order `show` prints them, for a node that draws one row per field (Tracon's approval page, cosmicspork/tracon#1262). `kind` is `text` for a one-line field (summary, priority, assignee, due date, parent, a transition's status), `prose` with `"format": "jira_wiki"` for wiki markup (a description, a comment's body), or `set` for a list (labels), each side the whole list. `before` is the value the proposal read and `after` the value the call writes; either is `null` when the field is empty, and `before` is `null` for a new issue or comment. `argument` names the call argument that holds the field, so an edit of the row maps back to it; it is left out where no one argument holds the whole value after: labels given as `add_labels`/`remove_labels`, a status reached by a transition, and the items of a multi-issue `create`, whose fields read `issues[N].summary` and so on. A `link` sets no field and a route whose last status is known only on the way has none to show, so neither carries `changes`. A node that does not know `changes` ignores it and shows `body`, and if adding it would take the answer over the node's 256 KiB limit it is left out;
 - `token` is the proposal's `versions` as canonical JSON. For a route of several hops it is `{"route": […], "versions": {…}}`, the route as each hop's statuses and transition. The node keeps it with the approval and hands it back unread;
 - a read answers `previewable: false` with a `null` token, since there is nothing to show before it runs;
 - a write that would be refused (an unknown transition, a missing issue, a credential not lent) answers JSON-RPC error `-32003` with the reason, and the card shows it.

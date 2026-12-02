@@ -593,18 +593,34 @@ pub fn read_token(token: &str) -> Option<(Versions, Option<Value>)> {
     Some((serde_json::from_value(v).ok()?, None))
 }
 
-/// A proposal as `tracon/preview` answers it: its diff as Markdown, and its
-/// `versions` as the token an approved call hands back.
+/// The most bytes a `tracon/preview` answer may take: the node refuses a
+/// larger one.
+pub const PREVIEW_LIMIT: usize = 256 * 1024;
+
+/// A proposal as `tracon/preview` answers it: its diff as Markdown, each
+/// field it changes before and after (`changes`), and its `versions` as the
+/// token an approved call hands back.
+///
+/// `changes` is left out when the change sets no field, and when adding it
+/// would take the answer over [`PREVIEW_LIMIT`]; the `body` stands alone.
 pub fn preview_of(p: &Proposal) -> Value {
     let diff = change::changes(p, Render::default());
     let longest = diff.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest.max(2) + 1);
-    json!({
+    let mut answer = json!({
         "previewable": true,
         "summary": change::title(p),
         "body": format!("{fence}diff\n{diff}{fence}\n"),
         "token": token_of(p),
-    })
+    });
+    let changes = change::field_changes(p);
+    if !changes.is_empty() {
+        answer["changes"] = Value::Array(changes);
+        if serde_json::to_vec(&answer).map_or(true, |b| b.len() > PREVIEW_LIMIT) {
+            answer.as_object_mut().expect("an object").remove("changes");
+        }
+    }
+    answer
 }
 
 /// `tracon/format/convert` for `jira_wiki`, the format this plugin owns.
@@ -761,5 +777,60 @@ impl Host for Plugin {
 
     fn convert(&self, params: &Value) -> Result<Value, RpcError> {
         convert(params)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn update(description: &str) -> Proposal {
+        Proposal {
+            jira_review: change::FORMAT,
+            id: "x".into(),
+            kind: Kind::Update,
+            jira: "https://example.atlassian.net".into(),
+            created: "2026-12-01T10:00:00Z".into(),
+            args: json!({ "key": "WRK-1", "description": description }),
+            versions: Versions::from([("WRK-1".into(), "2026-11-16T09:12:33.000+0000".into())]),
+            current: json!({ "description": null }),
+            proposed: json!({ "description": description }),
+            outcome: None,
+        }
+    }
+
+    #[test]
+    fn a_preview_carries_changes_beside_its_diff() {
+        let v = preview_of(&update("h2. Context"));
+        assert_eq!(
+            v["changes"],
+            json!([{ "field": "description", "kind": "prose", "format": "jira_wiki",
+                     "argument": "description", "before": null, "after": "h2. Context" }])
+        );
+        let body = v["body"].as_str().unwrap();
+        assert!(body.contains("\n+ h2. Context\n"), "{body}");
+    }
+
+    #[test]
+    fn changes_are_left_out_when_they_would_pass_the_limit() {
+        // The body carries the text once and the changes once more: alone
+        // the body fits, with both the answer would not.
+        let long = "word ".repeat(PREVIEW_LIMIT / 2 / 5);
+        let v = preview_of(&update(&long));
+        assert!(v.get("changes").is_none());
+        assert!(v["body"].as_str().unwrap().contains("+ word word"));
+        assert!(serde_json::to_vec(&v).unwrap().len() <= PREVIEW_LIMIT);
+    }
+
+    #[test]
+    fn a_change_that_sets_no_field_has_no_changes() {
+        let p = Proposal {
+            kind: Kind::Link,
+            args: json!({ "from": "WRK-1", "to": "WRK-2", "type": "Blocks" }),
+            current: json!({ "links": [] }),
+            proposed: json!({ "links": [] }),
+            ..update("x")
+        };
+        assert!(preview_of(&p).get("changes").is_none());
     }
 }

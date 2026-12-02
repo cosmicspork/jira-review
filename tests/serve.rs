@@ -396,8 +396,15 @@ async fn a_preview_shows_the_diff_sends_nothing_and_its_token_is_applied() {
         body.contains("against WRK-1 as updated 2026-11-16T09:12:33.000+0000"),
         "{body}"
     );
-    assert!(body.contains("  - Port the feed\n"), "{body}");
-    assert!(body.contains("  + Port the new feed\n"), "{body}");
+    // Markers in the first column, so a diff renderer colours them.
+    assert!(body.contains("\n- Port the feed\n"), "{body}");
+    assert!(body.contains("\n+ Port the new feed\n"), "{body}");
+    assert_eq!(
+        result["changes"],
+        json!([{ "field": "summary", "kind": "text", "argument": "summary",
+                 "before": "Port the feed", "after": "Port the new feed" }]),
+        "{v}"
+    );
     assert_eq!(
         result["token"],
         r#"{"WRK-1":"2026-11-16T09:12:33.000+0000"}"#

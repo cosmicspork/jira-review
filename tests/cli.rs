@@ -48,14 +48,14 @@ async fn a_change_file_is_proposed_shown_and_applied_once() {
     .await;
     assert_eq!(code, 0, "{out}");
     assert!(
-        out.contains("  + Ship it") && out.contains("jira-review apply c.json"),
+        out.contains("+ Ship it") && out.contains("jira-review apply c.json"),
         "{out}"
     );
     assert!(fake.writes().is_empty());
 
     let (code, shown) = run(&fake, dir.path(), &["show", "c.json", "--no-color"]).await;
     assert_eq!(code, 0);
-    assert!(shown.contains("labels:\n  - Stale\n"), "{shown}");
+    assert!(shown.contains("labels:\n- Stale\n"), "{shown}");
 
     let (code, out) = run(&fake, dir.path(), &["apply", "c.json"]).await;
     assert_eq!(code, 0, "{out}");

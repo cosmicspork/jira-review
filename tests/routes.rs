@@ -70,13 +70,13 @@ async fn a_strict_chain_is_one_change_applied_hop_by_hop() {
     assert_eq!(hops[4]["fields"], fixed());
     let shown = show(&p);
     for line in [
-        "status:\n  - To Do\n  + Done\n",
+        "status:\n- To Do\n+ Done\n",
         "by 5 transitions, in order (the shortest route in workflow Strict",
         "  1. To Do -> Requirements Gathering by 11 (Gather)\n",
         "  2. Requirements Gathering -> In Progress by 21 (Start)\n     its required fields \
          are known only once the issue gets there\n",
         "  5. Rollout -> Done by 51 (Finish)\n",
-        "  +    resolution: {\"name\":\"Fixed\"}\n",
+        "+    resolution: {\"name\":\"Fixed\"}\n",
     ] {
         assert!(shown.contains(line), "{line:?} not in\n{shown}");
     }
@@ -247,7 +247,7 @@ async fn without_the_workflow(fake: &Fake, jira: jira_review::jira::Jira) {
     assert_eq!(p.proposed["hops"][1]["transition"], Value::Null);
     let shown = show(&p);
     assert!(
-        shown.contains("  + (where \"Done\" leads)\n")
+        shown.contains("+ (where \"Done\" leads)\n")
             && shown.contains("the workflow could not be read")
             && shown.contains(
                 "  2. from Requirements Gathering by \"In Progress\", as the issue \
