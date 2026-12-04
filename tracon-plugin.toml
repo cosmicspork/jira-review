@@ -19,35 +19,141 @@ name = "jira"
 pattern = "jira-*"
 select = "profile"
 
+# Each [[tool]] declares the description and input_schema `serve` lists
+# (tests/declared_tools.rs holds them to it), so the node offers the tools
+# without starting the plugin and starts it on the first call. Nodes before
+# Tracon 0.69 refuse both keys.
 [[tool]]
 name = "search"
 hint = "read"
+description = "Search Jira issues with JQL. One row per issue: key, type, summary, status, priority, assignee, duedate, parent, labels. Read one in full with issue. With page or a cursor it answers one page instead: { site, account_email, issues (id, key, summary, status, status_category, priority, issue_type, labels, parent), next_cursor }, next_cursor null after the last page."
+
+[tool.input_schema]
+type = "object"
+required = ["jql"]
+
+[tool.input_schema.properties]
+cursor = { description = "The next_cursor of the page before: answers the next page.", type = "string" }
+jql = { description = "e.g. project = WRK AND statusCategory != Done ORDER BY updated DESC", type = "string" }
+limit = { description = "At most 50, 20 unless you say; paged, at most 100, 100 unless you say.", type = "integer" }
+page = { description = "Answer the first page.", type = "boolean" }
+profile = { description = "Which Jira credential the call is lent: jira-P for P, jira when left out.", type = "string" }
 
 [[tool]]
 name = "issue"
 hint = "read"
+description = "A Jira issue: summary, status, assignee, duedate, description (wiki markup), labels, parent, links (each with its direction and wording), subtasks, created, updated, and its ten most recent comments."
+
+[tool.input_schema]
+type = "object"
+required = ["key"]
+
+[tool.input_schema.properties]
+key = { description = "Issue key, e.g. WRK-123.", type = "string" }
+profile = { description = "Which Jira credential the call is lent: jira-P for P, jira when left out.", type = "string" }
 
 [[tool]]
 name = "transitions"
 hint = "read"
+description = "The transitions a Jira issue offers from its current status: each one's id, name, the status it leads to, and the fields it requires (with allowed values when Jira lists them)."
+
+[tool.input_schema]
+type = "object"
+required = ["key"]
+
+[tool.input_schema.properties]
+key = { description = "Issue key, e.g. WRK-123.", type = "string" }
+profile = { description = "Which Jira credential the call is lent: jira-P for P, jira when left out.", type = "string" }
 
 [[tool]]
 name = "update"
 hint = "write"
+description = "Edit an issue's summary, description, priority, assignee, due date, labels or parent. add_labels and remove_labels change labels relative to what the issue has; labels replaces them all and is not taken with either. Status changes only through transition. Applied only once the operator has approved this call."
+
+[tool.input_schema]
+type = "object"
+required = ["key"]
+
+[tool.input_schema.properties]
+add_labels = { description = "Labels to add, keeping the rest.", items = { type = "string" }, type = "array" }
+assignee = { description = "Who to assign it: account id, username, email, display name, or \"me\"; found among the users the issue can be assigned to, and refused with the candidates when it names several. null unassigns.", type = ["string", "null"] }
+description = { description = "Jira wiki markup, or Markdown with format markdown.", type = "string", x-tracon-format = "jira_wiki" }
+duedate = { description = "Due date, YYYY-MM-DD; null clears it.", type = ["string", "null"] }
+format = { description = "What the text is written in: jira_wiki unless you say. Markdown is converted to wiki markup, and the change shows what will be sent.", enum = ["jira_wiki", "markdown"], type = "string" }
+key = { description = "Issue key, e.g. WRK-123.", type = "string" }
+labels = { description = "Replaces the issue's labels. Single tokens, no spaces.", items = { type = "string" }, type = "array" }
+parent = { description = "Parent issue key.", type = "string" }
+priority = { description = "Priority name, e.g. High.", type = "string" }
+profile = { description = "Which Jira credential the call is lent: jira-P for P, jira when left out.", type = "string" }
+remove_labels = { description = "Labels to remove, keeping the rest. Matched ignoring case; any the issue lacks come back as not_on_issue.", items = { type = "string" }, type = "array" }
+summary = { type = "string" }
 
 [[tool]]
 name = "transition"
 hint = "write"
 consequential = true
+description = "Move an issue through its workflow. Give one of: transition, a transition it offers now, named by id or by name (of the transition or of the status it leads to), as transitions lists them; to_status, the status to end in, reached through as many transitions as the workflow needs, one approval for all; or path, the hops to take in order, each named as transition is. A to_status more than one transition away is routed through the workflow, which Jira Cloud shows only with the View (read-only) workflow or Administer projects permission and Data Center not at all; without it, or when more than one route is as short, it is refused and path is the way. The hops run in order, each checked again just before it is sent; the result is { final_status, hops: [{ from, transition, to, ok }], stopped_at, not_tried }, final_status read back from Jira. A hop that cannot be sent stops the route there and nothing is undone. Fields a transition requires go in fields (with to_status or path, they go with the last hop). Applied only once the operator has approved this call."
+
+[tool.input_schema]
+type = "object"
+required = ["key"]
+
+[tool.input_schema.properties]
+fields = { description = "Field id to value, as Jira takes it, e.g. {\"resolution\": {\"name\": \"Fixed\"}}.", type = "object" }
+key = { description = "Issue key, e.g. WRK-123.", type = "string" }
+path = { description = "The hops to take in order, at most 20: each a transition id or name or the status it leads to, or { transition, fields } for a hop that takes fields.", items = { anyOf = [{ type = "string" }, { properties = { fields = { type = "object" }, transition = { type = "string" } }, required = ["transition"], type = "object" }] }, type = "array" }
+profile = { description = "Which Jira credential the call is lent: jira-P for P, jira when left out.", type = "string" }
+to_status = { description = "The status to end in, e.g. Done.", type = "string" }
+transition = { description = "Transition id or name, e.g. 31 or In Review.", type = "string" }
 
 [[tool]]
 name = "link"
 hint = "write"
+description = "Link two issues, read in the type's outward wording: from blocks to, for type Blocks. A type this Jira does not have is refused with the names it does. Applied only once the operator has approved this call."
+
+[tool.input_schema]
+type = "object"
+required = ["from", "to", "type"]
+
+[tool.input_schema.properties]
+from = { description = "Issue key, e.g. WRK-123.", type = "string" }
+profile = { description = "Which Jira credential the call is lent: jira-P for P, jira when left out.", type = "string" }
+to = { description = "Issue key, e.g. WRK-124.", type = "string" }
+type = { description = "Link type name, e.g. Blocks.", type = "string" }
 
 [[tool]]
 name = "create"
 hint = "write"
+description = "Create an issue, or with issues several in order, stopping at the first Jira refusal: the result lists what was created, the item that failed and the indexes skipped. Applied only once the operator has approved this call."
+
+[tool.input_schema]
+type = "object"
+
+[tool.input_schema.properties]
+assignee = { description = "Who to assign it: account id, username, email, display name, or \"me\".", type = ["string", "null"] }
+description = { description = "Jira wiki markup, or Markdown with format markdown.", type = "string", x-tracon-format = "jira_wiki" }
+duedate = { description = "Due date, YYYY-MM-DD.", type = ["string", "null"] }
+format = { description = "What the text is written in: jira_wiki unless you say. Markdown is converted to wiki markup, and the change shows what will be sent.", enum = ["jira_wiki", "markdown"], type = "string" }
+issues = { description = "Several issues in one change, in place of the fields above: at most 10, created in order. An item's parent may be \"#N\", the earlier item at zero-based index N.", items = { properties = { assignee = { description = "Who to assign it: account id, username, email, display name, or \"me\".", type = ["string", "null"] }, description = { description = "Jira wiki markup, or Markdown with format markdown.", type = "string", x-tracon-format = "jira_wiki" }, duedate = { description = "Due date, YYYY-MM-DD.", type = ["string", "null"] }, labels = { description = "Single tokens, no spaces.", items = { type = "string" }, type = "array" }, parent = { description = "Parent issue key; in issues, #N for an earlier item.", type = "string" }, priority = { description = "Priority name, e.g. High.", type = "string" }, project = { description = "Project key, e.g. WRK.", type = "string" }, summary = { type = "string" }, type = { description = "Issue type name, e.g. Task.", type = "string" } }, required = ["project", "type", "summary"], type = "object" }, type = "array" }
+labels = { description = "Single tokens, no spaces.", items = { type = "string" }, type = "array" }
+parent = { description = "Parent issue key; in issues, #N for an earlier item.", type = "string" }
+priority = { description = "Priority name, e.g. High.", type = "string" }
+profile = { description = "Which Jira credential the call is lent: jira-P for P, jira when left out.", type = "string" }
+project = { description = "Project key, e.g. WRK.", type = "string" }
+summary = { type = "string" }
+type = { description = "Issue type name, e.g. Task.", type = "string" }
 
 [[tool]]
 name = "comment"
 hint = "write"
+description = "Comment on an issue. The body is Jira wiki markup (*bold*, {{code}}, * bullets), or Markdown with format markdown. Applied only once the operator has approved this call."
+
+[tool.input_schema]
+type = "object"
+required = ["key", "body"]
+
+[tool.input_schema.properties]
+body = { description = "Jira wiki markup, or Markdown with format markdown.", type = "string", x-tracon-format = "jira_wiki" }
+format = { description = "What the text is written in: jira_wiki unless you say. Markdown is converted to wiki markup, and the change shows what will be sent.", enum = ["jira_wiki", "markdown"], type = "string" }
+key = { description = "Issue key, e.g. WRK-123.", type = "string" }
+profile = { description = "Which Jira credential the call is lent: jira-P for P, jira when left out.", type = "string" }

@@ -531,6 +531,12 @@ pub struct Plugin {
 
 const PLUGIN_WRITE: &str = "Applied only once the operator has approved this call.";
 
+/// The tools `serve` lists, as `tracon-plugin.toml` declares them: the node
+/// offers them from the manifest without starting the plugin.
+pub fn plugin_tools() -> Vec<Value> {
+    definitions(true, PLUGIN_WRITE)
+}
+
 /// Code for a call refused by its caller context.
 pub const REFUSED: i64 = -32001;
 /// Code for an approved write refused because an issue moved since its
@@ -736,7 +742,7 @@ impl Plugin {
 
 impl Host for Plugin {
     fn tools(&self) -> Vec<Value> {
-        definitions(true, PLUGIN_WRITE)
+        plugin_tools()
     }
 
     async fn call(
