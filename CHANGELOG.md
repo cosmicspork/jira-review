@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/cosmicspork/jira-review/compare/v0.4.0...v0.5.0) (2026-12-04)
+
+
+### Features
+
+* declare each tool's description and input schema in the manifest ([#24](https://github.com/cosmicspork/jira-review/issues/24)) ([f7efbae](https://github.com/cosmicspork/jira-review/commit/f7efbae2f740b244e34d00fcf66510d2fc954c73))
+
 ## [0.4.0](https://github.com/cosmicspork/jira-review/compare/v0.3.0...v0.4.0) (2026-12-02)
 
 
